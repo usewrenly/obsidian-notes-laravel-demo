@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "database": {
+    "engine": "postgresql",
+    "adapter": "laravel",
+    "migrations": [
+      "database/migrations/2026_01_01_000000_create_users_table.php",
+      "database/migrations/2026_01_01_000001_create_notes_table.php"
+    ]
+  }
+}
