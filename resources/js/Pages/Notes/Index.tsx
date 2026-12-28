@@ -66,7 +66,7 @@ function formatTimestamp(iso: string): string {
 export default function NotesIndex({ notes, filters, stats, accents }: NotesIndexProps) {
   const { props } = usePage<SharedProps>();
   const user = props.auth?.user;
-  const safeNotes = Array.isArray(notes) ? notes : [];
+  const safeNotes = Array.isArray(notes) ? notes : null;
   const accentOptions: Accent[] = Array.isArray(accents) && accents.length > 0
     ? accents
     : ['obsidian', 'acid', 'emerald', 'moss'];
@@ -76,6 +76,7 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState(filters?.search ?? '');
   const [activeAccent, setActiveAccent] = useState(filters?.accent ?? '');
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const isFirstRender = useRef(true);
 
@@ -103,6 +104,7 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
         preserveState: true,
         preserveScroll: true,
         replace: true,
+        onSuccess: () => setRequestError(null),
         onError: () => setRequestError('Could not refresh notes. Please try again.'),
       });
     }, 200);
@@ -177,6 +179,7 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
       `/notes/${note.id}/pin`,
       {},
       {
+        preserveState: true,
         preserveScroll: true,
         onError: () => setRequestError('Unable to update pin state. Please retry.'),
       },
@@ -207,6 +210,8 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
   };
 
   const hasFilters = searchTerm.trim() !== '' || activeAccent !== '';
+  const sidebarNotes = pinnedOnly ? safeNotes?.filter((note) => note.pinned) : safeNotes;
+  const errorMessage = requestError ?? props.flash?.error ?? (safeNotes === null ? 'Could not load notes. Please try again.' : null);
   const initial = user?.name?.trim().charAt(0).toUpperCase() || 'U';
 
   return (
@@ -245,15 +250,17 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
             </div>
           )}
 
-          {(props.flash?.error || requestError) && (
+          {errorMessage && (
             <div className="banner banner-error" role="alert">
-              <span>{requestError ?? props.flash?.error}</span>
+              <span>{errorMessage}</span>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={() => {
-                  setRequestError(null);
-                  router.reload();
+                  router.reload({
+                    onSuccess: () => setRequestError(null),
+                    onError: () => setRequestError('Could not refresh notes. Please try again.'),
+                  });
                 }}
               >
                 Retry
@@ -266,7 +273,7 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
               <h1 className="workspace-title">Workspace</h1>
               <div className="workspace-meta-row">
                 <span className="stat-pill">
-                  <strong>{stats?.total ?? safeNotes.length}</strong> total notes
+                  <strong>{stats?.total ?? safeNotes?.length ?? 0}</strong> total notes
                 </span>
                 <span className="stat-pill">
                   <strong>{stats?.pinned ?? 0}</strong> pinned
@@ -422,106 +429,143 @@ export default function NotesIndex({ notes, filters, stats, accents }: NotesInde
             </div>
           </div>
 
-          {safeNotes.length === 0 ? (
-            <section className="empty-state">
-              <div className="empty-badge">
-                <PlusIcon size={20} />
+          <div className="notes-layout">
+            <aside className="notes-sidebar" aria-labelledby="notes-sidebar-title">
+              <header className="notes-sidebar-header">
+                <h2 id="notes-sidebar-title" className="editor-title">Notes</h2>
+                <button
+                  type="button"
+                  className={`btn-ghost${pinnedOnly ? ' is-active' : ''}`}
+                  aria-pressed={pinnedOnly}
+                  aria-controls="notes-sidebar-results"
+                  onClick={() => setPinnedOnly((current) => !current)}
+                >
+                  <PinIcon size={13} />
+                  <span>Pinned only</span>
+                </button>
+              </header>
+              <div id="notes-sidebar-results">
+                <div className="notes-sidebar-status" role="status">
+                  {sidebarNotes?.length === 0 && (
+                    <p>{pinnedOnly ? 'No pinned notes match.' : 'No notes to show.'}</p>
+                  )}
+                </div>
+                {sidebarNotes && sidebarNotes.length > 0 && (
+                  <ul className="notes-sidebar-list">
+                    {sidebarNotes.map((note) => (
+                      <li key={note.id}>
+                        <a href={`#note-card-${note.id}`}>
+                          <span>{note.title}</span>
+                          {note.pinned && <PinIcon size={12} />}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <h2 className="empty-title">
-                {hasFilters ? 'No matching notes' : 'Your workspace is empty'}
-              </h2>
-              <p className="empty-copy">
-                {hasFilters
-                  ? 'Try a different keyword or reset your accent filter to view all notes.'
-                  : 'Capture your first note, tag it with an accent, and pin essentials to the top.'}
-              </p>
-              {hasFilters ? (
-                <button type="button" className="btn-secondary" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              ) : (
-                <button type="button" className="btn-primary" onClick={openCreateComposer}>
-                  <span>Create your first note</span>
-                  <ArrowRightIcon />
-                </button>
-              )}
-            </section>
-          ) : (
-            <section className="notes-grid" aria-label="Notes list">
-              {safeNotes.map((note) => (
-                <article key={note.id} className={`note-card accent-${note.accent}`}>
-                  <div>
-                    <div className="note-card-top">
-                      <div className="note-badges">
-                        <span className="accent-badge">
-                          <span className={`swatch-dot swatch-${note.accent}`} />
-                          <span>{note.accent}</span>
-                        </span>
-                        {note.pinned && (
-                          <span className="pinned-badge">
-                            <PinIcon size={11} />
-                            <span>Pinned</span>
+            </aside>
+
+            {safeNotes && (safeNotes.length === 0 ? (
+              <section className="empty-state">
+                <div className="empty-badge">
+                  <PlusIcon size={20} />
+                </div>
+                <h2 className="empty-title">
+                  {hasFilters ? 'No matching notes' : 'Your workspace is empty'}
+                </h2>
+                <p className="empty-copy">
+                  {hasFilters
+                    ? 'Try a different keyword or reset your accent filter to view all notes.'
+                    : 'Capture your first note, tag it with an accent, and pin essentials to the top.'}
+                </p>
+                {hasFilters ? (
+                  <button type="button" className="btn-secondary" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                ) : (
+                  <button type="button" className="btn-primary" onClick={openCreateComposer}>
+                    <span>Create your first note</span>
+                    <ArrowRightIcon />
+                  </button>
+                )}
+              </section>
+            ) : (
+              <section className="notes-grid" aria-label="Notes list">
+                {safeNotes.map((note) => (
+                  <article key={note.id} id={`note-card-${note.id}`} tabIndex={-1} className={`note-card accent-${note.accent}`}>
+                    <div>
+                      <div className="note-card-top">
+                        <div className="note-badges">
+                          <span className="accent-badge">
+                            <span className={`swatch-dot swatch-${note.accent}`} />
+                            <span>{note.accent}</span>
                           </span>
-                        )}
+                          {note.pinned && (
+                            <span className="pinned-badge">
+                              <PinIcon size={11} />
+                              <span>Pinned</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
+
+                      <h3 className="note-title">{note.title}</h3>
+                      <p className="note-body">{note.body}</p>
                     </div>
 
-                    <h3 className="note-title">{note.title}</h3>
-                    <p className="note-body">{note.body}</p>
-                  </div>
+                    <div className="note-card-footer">
+                      <time className="note-timestamp" dateTime={note.updated_at}>
+                        {formatTimestamp(note.updated_at)}
+                      </time>
 
-                  <div className="note-card-footer">
-                    <time className="note-timestamp" dateTime={note.updated_at}>
-                      {formatTimestamp(note.updated_at)}
-                    </time>
-
-                    <div className="note-actions">
-                      <button
-                        type="button"
-                        className={`btn-ghost${note.pinned ? ' is-active' : ''}`}
-                        title={note.pinned ? 'Unpin note' : 'Pin note'}
-                        aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
-                        onClick={() => handleTogglePin(note)}
-                      >
-                        <PinIcon />
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        title="Edit note"
-                        aria-label="Edit note"
-                        onClick={() => openEditComposer(note)}
-                      >
-                        <EditIcon />
-                      </button>
-
-                      {confirmDeleteId === note.id ? (
+                      <div className="note-actions">
                         <button
                           type="button"
-                          className="btn-ghost btn-danger"
-                          onClick={() => handleDelete(note.id)}
-                          onMouseLeave={() => setConfirmDeleteId(null)}
+                          className={`btn-ghost${note.pinned ? ' is-active' : ''}`}
+                          title={note.pinned ? 'Unpin note' : 'Pin note'}
+                          aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
+                          onClick={() => handleTogglePin(note)}
                         >
-                          Delete?
+                          <PinIcon />
                         </button>
-                      ) : (
+
                         <button
                           type="button"
                           className="btn-ghost"
-                          title="Delete note"
-                          aria-label="Delete note"
-                          onClick={() => setConfirmDeleteId(note.id)}
+                          title="Edit note"
+                          aria-label="Edit note"
+                          onClick={() => openEditComposer(note)}
                         >
-                          <TrashIcon />
+                          <EditIcon />
                         </button>
-                      )}
+
+                        {confirmDeleteId === note.id ? (
+                          <button
+                            type="button"
+                            className="btn-ghost btn-danger"
+                            onClick={() => handleDelete(note.id)}
+                            onMouseLeave={() => setConfirmDeleteId(null)}
+                          >
+                            Delete?
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            title="Delete note"
+                            aria-label="Delete note"
+                            onClick={() => setConfirmDeleteId(note.id)}
+                          >
+                            <TrashIcon />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
-            </section>
-          )}
+                  </article>
+                ))}
+              </section>
+            ))}
+          </div>
         </main>
       </div>
     </>
