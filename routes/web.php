@@ -8,7 +8,7 @@ use Inertia\Inertia;
 
 Route::get('/', function (Request $request) {
     if ($request->user()) {
-        return redirect()->route('notes.index');
+        return app(NoteController::class)->index($request);
     }
 
     return Inertia::render('Auth/Login', [
